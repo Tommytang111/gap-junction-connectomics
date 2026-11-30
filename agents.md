@@ -293,81 +293,41 @@ Keyword arguments in long calls (especially config objects) get one comment per 
         #Name of job / Name of final volume output (I recommend model + data + "segmentation volume")
         name="unet_r1x0hn96_sem_dauer_1_s000-850_segmentation_volume",
         #Path to model
-        model_path="/path/to/model.pt",
+        model_path=args.model_path,
         #Whether not model is 3D
-        three=True,
+        three=args.three,
         #Batch size for inference, default is 8, (usually 32 for 2D, 16 for 3D)
-        batch_size=16,
+        batch_size=args.batch_size,
     )
 ```
 
 ---
 
-## 6. Recurring code patterns
+## 6. The `__main__` block
 
-Write new functions with these same habits:
+Scripts are run from the command line, and **inputs come from argument parsing (`argparse`)**,
+not from hard-coded paths or values in the `__main__` block. Inside `main()`:
 
-- **Array-or-path inputs:** load with a one-liner at the top.
-  `neurons = np.load(neurons) if isinstance(neurons, str) else neurons`
-- **Optional saving:** functions that produce data take `save:bool` and `save_path:str=None`.
-  Before saving, ensure the parent directory exists, then print a confirmation:
-  ```python
-      #Save downsampled volume
-      if save and save_path is not None:
-          check_output_directory(Path(save_path).parent, clear=False)
-          np.save(save_path, downsampled_array)
-          print(f"Array successfully downsampled and saved as {save_path}.")
-  ```
-- **Progress bars:** wrap long loops in `tqdm` with a `desc`:
-  `for z in tqdm(range(z_slices), total=z_slices, desc="Calculating electrical connectivity"):`
-- **Errors:** raise `ValueError` with an f-string that reports the bad value.
-- **Status output:** use `print()` with f-strings to report progress and results.
-- **Long calls:** put one keyword argument per line, aligned under the opening parenthesis.
-- **Pipelines:** use a class whose methods are the steps, then call them in order from `main()`.
-
----
-
-## 7. The `__main__` block
-
-The `__main__` block records the time, prints a job description, runs the tasks, and prints the
-total runtime. Number the steps (`#Step 1: ...`) in pipelines. In scratch or utility scripts,
-label each task with `#Task:` and separate tasks with long `####...####` divider lines. Keep
-old tasks in place, commented out, so they can serve as templates.
-
-```python
-if __name__ == "__main__":
-    start = time()
-    #Job description
-    print("Get non-Ben GJ entities (outside Ben's points) for all datasets and save to VAST\n")
-
-    #THE EXAMPLE CALLS BELOW SHOULD BE SEARCHED BY KEYWORDS AND USED AS A TEMPLATE
-    ###########################################################################################
-    
-    #Task: Get non-GJ entities (outside Ben's points) in binarized and non-binarized types and save to VAST 
-    #SEM ADULT
-    filtered_entities, num_entities = retain_entities(preds="/path/to/preds.npy",
-                                                        points="/path/to/points.npy",
-                                                        mode="outside",
-                                                        save=True,
-                                                        save_path="/path/to/output.npy")
-    
-    #Clean up memory
-    del filtered_entities
-
-    ####################################################################################################################
-    
-    end = time()
-    
-    print(f"Job finished in {(end-start)/60:.2f} minutes")
-```
-
-Pipeline-style `main()`:
+- Record the start time first and print the total runtime at the end.
+- Parse the arguments, with a `help` string for every argument.
+- Number the pipeline steps with comments (`#Step 1: ...`) and print a status line after each one.
 
 ```python
 def main():
     #Count starting time
     start_time = time.time()
-    ...
+    
+    #Parse command line arguments
+    parser = argparse.ArgumentParser(description="Split, predict and stitch volumetric pipeline for gap junction segmentation.")
+    parser.add_argument("--model_path", type=str, required=True, help="Path to trained model checkpoint (.pt file)")
+    parser.add_argument("--sections_dir", type=str, required=True, help="Path to full sections exported from VAST")
+    parser.add_argument("--batch_size", type=int, default=16, help="Batch size for inference (usually 32 for 2D, 16 for 3D)")
+    parser.add_argument("--three", action="store_true", help="Use 3D model if set")
+    args = parser.parse_args()
+    
+    #Step 0: Create pipeline from parsed arguments
+    pipeline = GapJunctionSegmenter(...)
+    
     #Step 1: Split Slices -> Tiles
     pipeline.create_dataset()
     print("Dataset created with tiles in:", pipeline.tiles)
@@ -375,10 +335,15 @@ def main():
     
     #Step 2: Run inference on tiles -> Get masks
     pipeline.run_inference()
-    ...
+    print("Inference completed with predictions in:", pipeline.pred)
+    print()
+    
     #Count ending time
     end_time = time.time()
     print(f"GJS Pipeline completed in: {(end_time - start_time) / 3600:.2f} hours")
+
+if __name__ == "__main__":
+    main()
 ```
 
 ---
@@ -391,4 +356,4 @@ def main():
 - [ ] Type hints on every parameter and the return value (`-> None` when nothing is returned)
 - [ ] NumPy-style docstring with summary, description, Parameters, Returns (and Raises/Notes/Examples where relevant)
 - [ ] A `#Comment` (no space after `#`) above every logical step
-- [ ] `save` / `save_path` handling with `check_output_directory` and a print confirmation, where output is produced
+- [ ] Script inputs come from `argparse` in `main()`, not hard-coded values
